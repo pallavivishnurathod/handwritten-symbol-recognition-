@@ -1,0 +1,113 @@
+import tensorflow as tf
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import Conv2D, MaxPooling2D, Flatten, Dense, Dropout
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import classification_report, confusion_matrix
+import numpy as np
+import os
+from PIL import Image
+import matplotlib.pyplot as plt
+
+# Load and preprocess the dataset
+def load_data(data_dir, img_size=28, save_processed=False, save_dir='processed_images'):
+    labels = os.listdir(data_dir)  # Assume each folder represents a label
+    X, y = [], []
+    label_map = {label: idx for idx, label in enumerate(labels)}
+    
+    if save_processed and not os.path.exists(save_dir):
+        os.makedirs(save_dir)  # Create directory to save processed images
+
+    for label in labels:
+        label_dir = os.path.join(data_dir, label)
+        for img_file in os.listdir(label_dir):
+            img_path = os.path.join(label_dir, img_file)
+            img = Image.open(img_path).convert('L')  # Convert to grayscale
+            img = img.resize((img_size, img_size))
+            X.append(np.array(img))
+            y.append(label_map[label])
+            
+            # Save the processed image
+            if save_processed:
+                img.save(os.path.join(save_dir, f"{label}_{img_file}"))
+
+    X = np.array(X).reshape(-1, img_size, img_size, 1) / 255.0  # Normalize
+    y = tf.keras.utils.to_categorical(y, num_classes=len(labels))
+    
+    return X, y, label_map
+
+# Load data
+data_dir = r"path"  # Update this to your actual dataset path
+X, y, label_map = load_data(data_dir, save_processed=True)  # Set to True to save processed images
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+# Build the CNN model
+model = Sequential([
+    Conv2D(32, (3, 3), activation='relu', input_shape=(28, 28, 1)),
+    MaxPooling2D((2, 2)),
+    Conv2D(64, (3, 3), activation='relu'),
+    MaxPooling2D((2, 2)),
+    Flatten(),
+    Dense(128, activation='relu'),
+    Dropout(0.5),
+    Dense(len(label_map), activation='softmax')
+])
+
+# Compile the model
+model.compile(optimizer='adam', 
+              loss='categorical_crossentropy', 
+              metrics=['accuracy'])
+
+# Train the model and capture the training history
+history = model.fit(X_train, y_train, epochs=10, batch_size=32, validation_data=(X_test, y_test))
+
+# Evaluate the model on the test set
+test_loss, test_accuracy = model.evaluate(X_test, y_test)
+print(f"Test Loss: {test_loss:.4f}")
+print(f"Test Accuracy: {test_accuracy:.4f}")
+
+# Get predictions for the test set
+y_pred = model.predict(X_test)
+y_pred_classes = np.argmax(y_pred, axis=1)
+y_true_classes = np.argmax(y_test, axis=1)
+
+# Print classification report
+print(classification_report(y_true_classes, y_pred_classes, target_names=list(label_map.keys())))
+
+# Print confusion matrix
+conf_matrix = confusion_matrix(y_true_classes, y_pred_classes)
+print("Confusion Matrix:")
+print(conf_matrix)
+
+# Plot training & validation accuracy and loss
+plt.figure(figsize=(12, 4))
+plt.subplot(1, 2, 1)
+plt.plot(history.history['accuracy'], label='Train Accuracy')
+plt.plot(history.history['val_accuracy'], label='Validation Accuracy')
+plt.title('Model Accuracy')
+plt.ylabel('Accuracy')
+plt.xlabel('Epoch')
+plt.legend(loc='upper left')
+
+plt.subplot(1, 2, 2)
+plt.plot(history.history['loss'], label='Train Loss')
+plt.plot(history.history['val_loss'], label='Validation Loss')
+plt.title('Model Loss')
+plt.ylabel('Loss')
+plt.xlabel('Epoch')
+plt.legend(loc='upper left')
+
+plt.show()
+
+
+# Save predicted images
+def save_predicted_images(X_test, y_pred_classes, label_map, save_dir='predicted_images'):
+    if not os.path.exists(save_dir):
+        os.makedirs(save_dir)  # Create directory to save predicted images
+
+    for i, img_array in enumerate(X_test):
+        img = Image.fromarray((img_array.squeeze() * 255).astype(np.uint8))  # Convert back to image
+        predicted_label =list(label_map.keys())[y_pred_classes[i]]  # Get the predicted label
+        img.save(os.path.join(save_dir, f"predicted_{predicted_label}_{i}.png"))  # Save the image with predicted label
+
+
+
